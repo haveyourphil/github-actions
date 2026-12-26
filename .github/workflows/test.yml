@@ -51,3 +51,17 @@ jobs:
           /usr/bin/python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
           /usr/bin/python3 tests/test_release.py -v
           /usr/bin/python3 tests/test_destroy.py -v
+          /usr/bin/python3 tests/test_policy.py -v
+
+  required:
+    name: CI required
+    if: always()
+    needs: [lint, container, terraform, release-contracts]
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful checks
+        env:
+          PASSED: ${{ needs.lint.result == 'success' && needs.container.result == 'success' && needs.terraform.result == 'success' && needs.release-contracts.result == 'success' }}
+        run: test "$PASSED" = true
