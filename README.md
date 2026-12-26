@@ -11,7 +11,7 @@ Consumers track this repository at `@main`. Pin all external actions and workflo
 | docker-publish | Supply a packages write token and newline-separated GHCR tags for this repository. Pushes the local image without rebuilding. |
 | python-test | Supply python-version and optionally requirements. Runs pytest. |
 | node-test | Supply node-version. Optional ignore-scripts applies to installation only. Optional typecheck runs before npm test. |
-| workflow-lint | Checks workflow syntax, references and permissions. Uses Go and system Python 3 with PyYAML on Ubuntu. |
+| workflow-lint | Runs actionlint in the calling application using Go. |
 | .github/workflows/homeassistant-validate.yml | Call as a job with domain. Runs Hassfest, HACS and exact release tag checks. Keep integration-specific test matrices in the caller. |
 
 ## Example
@@ -29,7 +29,7 @@ steps:
 
 ## Maintenance
 
-Test runs on pull requests and main. Fixtures never publish or apply infrastructure. Test compatible changes before merging. Every merge can affect the next consumer run. Keep self-hosted runners and cloud credentials off pull requests. Review dependency updates before merging. See [repository safeguards](docs/safeguards.md).
+Application repositories run their own checks. Review shared changes against their callers before merging. Every merge can affect the next consumer run. Keep self-hosted runners and cloud credentials off pull requests. Review dependency updates before merging. See [repository safeguards](docs/safeguards.md).
 
 ## Manual Terraform teardown
 
