@@ -30,3 +30,13 @@ steps:
 ## Maintenance
 
 Test runs on pull requests and main. Fixtures never publish or apply infrastructure. Validate deployment changes in a consumer before rolling out the new pin. Keep self-hosted runners and cloud credentials off pull requests. Review dependency changes before updating consumer pins.
+
+## Manual Terraform teardown
+
+Call `.github/workflows/terraform-destroy.yml` from a manual workflow on main. Grant contents read and id-token write. Supply aws-region and the aws-role secret, plus an optional provider-env JSON secret with provider credentials and TF_VAR_ values. The runner needs Python 3. The job checks out the caller, optionally runs its local .github/actions/prepare-destroy action, then targets infrastructure in the default workspace. It shares the production concurrency group with deployment.
+
+1. Leave confirmation blank. Review the deletion addresses in the run summary. This is the entire managed stack, including persistent storage.
+2. Check backups and stop any automatic redeployment. Copy the complete DESTROY line into a fresh run on main. Do not use the rerun button.
+3. A new destroy plan must match the repository, commit and reviewed resource snapshots. Only that saved plan is applied. If the plan changes, preview again. Plan files are temporary and never uploaded.
+
+A later normal deployment can recreate resources. For scheduled deployments set the terraform-deploy input require-resource to an existing managed resource address to skip refreshes after teardown. State lookup errors fail the job.

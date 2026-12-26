@@ -1,0 +1,125 @@
+name: Terraform destroy
+
+on:
+  workflow_call:
+    inputs:
+      confirmation:
+        description: Leave empty to preview, or paste the complete confirmation from a preview
+        type: string
+        default: ''
+      runner:
+        type: string
+        default: ubuntu-latest
+      aws-region:
+        type: string
+        required: true
+    secrets:
+      aws-role:
+        required: true
+      provider-env:
+        description: JSON object containing Terraform variables and provider credentials
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  destroy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare project inputs if needed
+        if: hashFiles('.github/actions/prepare-destroy/action.yml') != ''
+        uses: ./.github/actions/prepare-destroy
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
+        with:
+          role-to-assume: ${{ secrets.aws-role }}
+          aws-region: ${{ inputs.aws-region }}
+      - name: Review or apply a destroy-only plan
+        working-directory: infrastructure
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          PROVIDER_ENV: ${{ secrets.provider-env }}
+          TF_IN_AUTOMATION: 'true'
+          TF_WORKSPACE: default
+        shell: python3 {0}
+        run: |
+          import hashlib
+          import html
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          if (os.environ['GITHUB_EVENT_NAME'], os.environ['GITHUB_REF'], os.environ['GITHUB_RUN_ATTEMPT']) != ('workflow_dispatch', 'refs/heads/main', '1'):
+              raise SystemExit('Use a new manual run from main.')
+          confirm = os.environ.pop('CONFIRMATION')
+          settings = json.loads(os.environ.pop('PROVIDER_ENV') or '{}')
+          if not isinstance(settings, dict):
+              raise SystemExit('Expected a provider environment object.')
+          for key, value in settings.items():
+              if not re.fullmatch(r'(?:TF_VAR_|CLOUDFLARE_|NGINXPROXYMANAGER_|UPTIMEKUMA_)[A-Za-z0-9_]+', key) or not isinstance(value, str) or not value:
+                  raise SystemExit('Invalid or missing provider setting.')
+              os.environ[key] = value
+
+          def terraform(*args):
+              # Plans, IDs and provider diagnostics can contain private data.
+              result = subprocess.run(['terraform', *args], capture_output=True)
+              if result.returncode:
+                  raise SystemExit(f'Terraform {args[0]} failed. Inspect state before retrying.')
+              return result.stdout
+
+          def summary(message):
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
+                  print(message, file=stream)
+
+          os.umask(0o077)
+          with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
+              os.environ['TF_DATA_DIR'] = str(Path(tmp) / 'data')
+              plan = str(Path(tmp) / 'destroy.tfplan')
+              terraform('init', '-input=false', '-lockfile=readonly')
+              terraform('plan', '-destroy', '-input=false', '-lock-timeout=5m', '-out=' + plan)
+              data = json.loads(terraform('show', '-json', plan))
+              if data.get('errored') or data.get('complete') is False or data.get('deferred_changes'):
+                  raise SystemExit('Incomplete plan.')
+              deletes = []
+              for item in data.get('resource_changes', []):
+                  actions = item['change']['actions']
+                  if actions == ['no-op'] or (item['mode'] == 'data' and actions == ['read']):
+                      continue
+                  if item['mode'] != 'managed' or actions != ['delete']:
+                      raise SystemExit('Unexpected operation in destroy plan.')
+                  deletes.append([item['address'], item.get('deposed'), item['change']['before']])
+              if not deletes:
+                  summary('No managed resources to destroy.')
+                  if confirm:
+                      raise SystemExit('The reviewed plan no longer matches.')
+                  raise SystemExit(0)
+              deletes.sort(key=lambda entry: (entry[0], entry[1] or ''))
+              repo = os.environ['GITHUB_REPOSITORY']
+              sha = os.environ['GITHUB_SHA']
+              payload = json.dumps([repo, sha, deletes], sort_keys=True, separators=(',', ':'))
+              digest = hashlib.sha256(payload.encode()).hexdigest()
+              expected = f'DESTROY {repo} {digest}'
+              summary(f'## {repo} — {len(deletes)} planned deletions at {sha}')
+              summary('<pre>' + html.escape('\n'.join(entry[0] for entry in deletes)) + '</pre>')
+              if not confirm:
+                  summary('Preview only. Review all resources. To delete them, start a new manual run on main and paste this confirmation.\n\n' + '    ' + expected)
+              elif confirm != expected:
+                  raise SystemExit('Confirmation or plan changed. Start a new preview.')
+              else:
+                  terraform('apply', '-input=false', '-lock-timeout=5m', plan)
+                  summary('Applied the verified destroy plan.')

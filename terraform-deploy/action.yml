@@ -11,6 +11,10 @@ inputs:
   aws-region:
     description: AWS region
     required: true
+  require-resource:
+    description: Skip deployment if this address is missing from state
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -19,11 +23,20 @@ runs:
         role-to-assume: ${{ inputs.aws-role }}
         aws-region: ${{ inputs.aws-region }}
     - name: Plan and apply the same file
+      env:
+        REQUIRE_RESOURCE: ${{ inputs.require-resource }}
       run: |-
         umask 077
         plan=$(mktemp "$RUNNER_TEMP/plan.XXXXXXXX")
         trap 'rm -f "$plan"' EXIT
         terraform init -reconfigure -input=false -lockfile=readonly
+        if [[ -n "${REQUIRE_RESOURCE:-}" ]]; then
+          resources=$(terraform state list)
+          if ! grep -Fxq -- "$REQUIRE_RESOURCE" <<< "$resources"; then
+            echo "Scheduled deployment skipped because the required resource is absent."
+            exit 0
+          fi
+        fi
         terraform plan -lock-timeout=5m -input=false -out="$plan"
         terraform apply -lock-timeout=5m -input=false "$plan"
       working-directory: ${{ inputs.directory }}

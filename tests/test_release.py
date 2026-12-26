@@ -43,6 +43,24 @@ class ReleaseTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("push ", result.stdout)
 
+    def test_scheduled_refresh(self):
+        mock = """
+terraform() {
+    if [[ "$1" == state ]]; then
+        echo "$RESOURCE"
+        return "$STATE_STATUS"
+    fi
+    echo "$1"
+}
+"""
+        for resource, status, deploy in [('lambda.service', '0', True),
+                                         ('', '0', False), ('lambda.service', '1', False)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                result = invoke('terraform-deploy', mock, RESOURCE=resource, STATE_STATUS=status,
+                                REQUIRE_RESOURCE='lambda.service', RUNNER_TEMP=tmp)
+                self.assertEqual(result.returncode, int(status))
+                self.assertEqual('apply' in result.stdout.splitlines(), deploy)
+
     def test_plan_lifecycle(self):
         mock = """
 terraform() {

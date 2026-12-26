@@ -50,3 +50,4 @@ jobs:
         run: |
           /usr/bin/python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
           /usr/bin/python3 tests/test_release.py -v
+          /usr/bin/python3 tests/test_destroy.py -v
