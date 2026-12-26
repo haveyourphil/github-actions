@@ -1,0 +1,9 @@
+name: workflow-lint
+description: Check workflow syntax and expressions
+inputs: {}
+runs:
+  using: composite
+  steps:
+    - name: Run actionlint
+      run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes=
+      shell: bash

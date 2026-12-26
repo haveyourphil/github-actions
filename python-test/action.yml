@@ -1,0 +1,25 @@
+name: python-test
+description: Install requirements and run pytest
+inputs:
+  python-version:
+    description: Python version
+    required: true
+  requirements:
+    description: Requirements file
+    required: false
+    default: requirements-dev.txt
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        cache: pip
+        python-version: ${{ inputs.python-version }}
+        cache-dependency-path: ${{ inputs.requirements }}
+    - name: Install and test
+      run: |-
+        python -m pip install -r "$REQUIREMENTS"
+        python -m pytest -q
+      env:
+        REQUIREMENTS: ${{ inputs.requirements }}
+      shell: bash

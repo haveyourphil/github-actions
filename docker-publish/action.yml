@@ -1,0 +1,38 @@
+name: docker-publish
+description: Push a tested local image to the current repository on GHCR
+inputs:
+  image:
+    description: Tested local tag
+    required: false
+    default: candidate:ci
+  token:
+    description: GitHub packages write token
+    required: true
+  tags:
+    description: One fully qualified GHCR tag per line
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.token }}
+    - name: Publish tested image
+      run: |-
+        prefix="ghcr.io/${GITHUB_REPOSITORY,,}:"
+        docker image inspect "$IMAGE" >/dev/null
+        targets=()
+        while IFS= read -r tag; do
+          [[ -n "$tag" ]] || continue
+          [[ "$tag" == "$prefix"* ]] || exit 1
+          docker tag "$IMAGE" "$tag"
+          targets+=("$tag")
+        done <<< "$TAGS"
+        (( ${#targets[@]} > 0 ))
+        for tag in "${targets[@]}"; do docker push "$tag"; done
+      env:
+        IMAGE: ${{ inputs.image }}
+        TAGS: ${{ inputs.tags }}
+      shell: bash

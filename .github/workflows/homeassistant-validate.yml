@@ -1,0 +1,44 @@
+name: Home Assistant validation
+on:
+  workflow_call:
+    inputs:
+      domain:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
+    timeout-minutes: 10
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+        with:
+          category: integration
+          comment: 'false'
+    timeout-minutes: 10
+  manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.ref_type == 'tag'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Match release version
+        run: |-
+          python - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path('custom_components', os.environ['DOMAIN'], 'manifest.json')
+          if json.loads(path.read_text())['version'] != os.environ['GITHUB_REF_NAME']:
+              raise SystemExit('Release tag and manifest version differ')
+          PY
+        env:
+          DOMAIN: ${{ inputs.domain }}

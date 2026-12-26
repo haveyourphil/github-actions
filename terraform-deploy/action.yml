@@ -1,0 +1,30 @@
+name: terraform-deploy
+description: Authenticate via OIDC and apply the reviewed configuration after terraform-validate
+inputs:
+  directory:
+    description: Terraform root
+    required: false
+    default: infrastructure
+  aws-role:
+    description: AWS role ARN
+    required: true
+  aws-region:
+    description: AWS region
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
+      with:
+        role-to-assume: ${{ inputs.aws-role }}
+        aws-region: ${{ inputs.aws-region }}
+    - name: Plan and apply the same file
+      run: |-
+        umask 077
+        plan=$(mktemp "$RUNNER_TEMP/plan.XXXXXXXX")
+        trap 'rm -f "$plan"' EXIT
+        terraform init -reconfigure -input=false -lockfile=readonly
+        terraform plan -lock-timeout=5m -input=false -out="$plan"
+        terraform apply -lock-timeout=5m -input=false "$plan"
+      working-directory: ${{ inputs.directory }}
+      shell: bash

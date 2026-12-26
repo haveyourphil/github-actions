@@ -1,0 +1,37 @@
+name: docker-build
+description: Build and load a single platform for testing
+inputs:
+  image:
+    description: Local image tag
+    required: false
+    default: candidate:ci
+  platform:
+    description: Linux target platform
+    required: false
+    default: linux/amd64
+  labels:
+    description: OCI labels
+    required: false
+    default: ''
+  build-args:
+    description: Non-secret build arguments
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      with:
+        context: .
+        platforms: ${{ inputs.platform }}
+        load: true
+        tags: ${{ inputs.image }}
+        labels: ${{ inputs.labels }}
+        build-args: ${{ inputs.build-args }}
+        cache-from: type=gha,scope=ci-${{ runner.arch }}
+        cache-to: type=gha,mode=max,scope=ci-${{ runner.arch }}
+outputs:
+  image:
+    description: Local tag
+    value: ${{ inputs.image }}
